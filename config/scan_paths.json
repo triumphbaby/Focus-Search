@@ -1,0 +1,8 @@
+{
+  "custom_paths": [],
+  "excluded_paths": [
+    "C:\\Windows",
+    "C:\\Program Files",
+    "C:\\Program Files (x86)"
+  ]
+}

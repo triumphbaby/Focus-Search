@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Focus-NAS - AI Native Local Search</title>
+  <link rel="stylesheet" href="./styles/main.css">
+</head>
+<body>
+  <div id="app">
+    <!-- Vue应用挂载点 -->
+    <div class="app-container">
+      <!-- 顶部标题栏 -->
+      <header class="app-header">
+        <h1 class="app-title">Focus-NAS</h1>
+        <div class="app-status">
+          <span :class="['status-dot', backendStatus.connected ? 'connected' : 'disconnected']"></span>
+          <span class="status-text">{{ backendStatus.connected ? '已连接' : '未连接' }}</span>
+        </div>
+      </header>
+
+      <!-- 主搜索区域 -->
+      <main class="app-main">
+        <div class="search-container">
+          <!-- 搜索模式选择 -->
+          <div class="search-mode-selector">
+            <button
+              v-for="mode in searchModes"
+              :key="mode.value"
+              :class="['mode-btn', { active: currentMode === mode.value }]"
+              @click="currentMode = mode.value"
+            >
+              {{ mode.label }}
+            </button>
+          </div>
+
+          <!-- 搜索输入框 -->
+          <div class="search-box">
+            <input
+              v-if="currentMode !== 'image'"
+              v-model="searchQuery"
+              type="text"
+              class="search-input"
+              :placeholder="getPlaceholder()"
+              @keyup.enter="performSearch"
+            >
+
+            <!-- 图片上传区域 -->
+            <div
+              v-if="currentMode === 'image'"
+              class="image-upload-area"
+              @drop.prevent="handleImageDrop"
+              @dragover.prevent
+            >
+              <input
+                ref="imageInput"
+                type="file"
+                accept="image/*"
+                style="display: none"
+                @change="handleImageSelect"
+              >
+              <div v-if="!queryImage" class="upload-placeholder" @click="$refs.imageInput.click()">
+                <svg class="upload-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor">
+                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                  <polyline points="17 8 12 3 7 8"></polyline>
+                  <line x1="12" y1="3" x2="12" y2="15"></line>
+                </svg>
+                <p>点击或拖放图片到此处</p>
+              </div>
+              <div v-else class="image-preview">
+                <img :src="queryImage" alt="Query Image">
+                <button class="remove-image-btn" @click="queryImage = null">×</button>
+              </div>
+            </div>
+
+            <button class="search-btn" @click="performSearch" :disabled="isSearching">
+              {{ isSearching ? '搜索中...' : '搜索' }}
+            </button>
+          </div>
+
+          <!-- 快速操作 -->
+          <div class="quick-actions">
+            <button class="action-btn" @click="showIndexPanel = true">
+              <span>📁</span> 管理索引
+            </button>
+            <button class="action-btn" @click="showSettings = true">
+              <span>⚙️</span> 设置
+            </button>
+          </div>
+        </div>
+
+        <!-- 搜索结果 -->
+        <div v-if="searchResults.length > 0" class="results-container">
+          <div class="results-header">
+            <h3>找到 {{ searchResults.length }} 个结果</h3>
+          </div>
+          <div class="results-grid">
+            <div
+              v-for="result in searchResults"
+              :key="result.file_path"
+              class="result-card"
+              @click="openFile(result.file_path)"
+            >
+              <div class="result-thumbnail">
+                <img v-if="result.thumbnail" :src="result.thumbnail" alt="Thumbnail">
+                <div v-else class="file-icon">📄</div>
+              </div>
+              <div class="result-info">
+                <p class="result-filename" :title="result.filename">{{ result.filename }}</p>
+                <p class="result-path">{{ result.file_path }}</p>
+                <div class="result-meta">
+                  <span class="result-type">{{ result.file_type }}</span>
+                  <span class="result-score">相似度: {{ (result.score * 100).toFixed(1) }}%</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 空状态 -->
+        <div v-else-if="!isSearching && hasSearched" class="empty-state">
+          <p>未找到匹配的结果</p>
+        </div>
+
+        <!-- 欢迎页面 -->
+        <div v-else-if="!hasSearched" class="welcome-state">
+          <h2>欢迎使用 Focus-NAS</h2>
+          <p>开始搜索您的文件，支持文搜图、图搜图等多模态搜索</p>
+          <div class="welcome-tips">
+            <div class="tip">
+              <h4>💡 文搜图</h4>
+              <p>输入 "猫" 或 "sunset" 找到相关图片</p>
+            </div>
+            <div class="tip">
+              <h4>🖼️ 图搜图</h4>
+              <p>上传图片找到相似的图片</p>
+            </div>
+            <div class="tip">
+              <h4>⚡ 文件名搜索</h4>
+              <p>快速搜索文件名</p>
+            </div>
+          </div>
+        </div>
+      </main>
+
+      <!-- 索引管理面板 -->
+      <div v-if="showIndexPanel" class="modal-overlay" @click.self="showIndexPanel = false">
+        <div class="modal-panel">
+          <div class="modal-header">
+            <h2>索引管理</h2>
+            <button class="close-btn" @click="showIndexPanel = false">×</button>
+          </div>
+          <div class="modal-content">
+            <div class="index-stats">
+              <div class="stat-item">
+                <span class="stat-label">总文件数：</span>
+                <span class="stat-value">{{ indexStats.total_files }}</span>
+              </div>
+              <div class="stat-item">
+                <span class="stat-label">图片：</span>
+                <span class="stat-value">{{ indexStats.total_images }}</span>
+              </div>
+              <div class="stat-item">
+                <span class="stat-label">文档：</span>
+                <span class="stat-value">{{ indexStats.total_documents }}</span>
+              </div>
+            </div>
+            <div class="index-actions">
+              <input
+                v-model="scanPath"
+                type="text"
+                class="path-input"
+                placeholder="选择要扫描的目录..."
+              >
+              <button class="primary-btn" @click="startScan">开始扫描</button>
+            </div>
+            <div v-if="scanProgress > 0" class="progress-bar">
+              <div class="progress-fill" :style="{ width: scanProgress + '%' }"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="./app.js"></script>
+</body>
+</html>
